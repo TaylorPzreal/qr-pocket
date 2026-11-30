@@ -9,7 +9,8 @@ final class AppModel: ObservableObject {
     @Published var draft = QRDraft()
     @Published var query = ""
     @Published var encoderInput = ""
-    @Published var page: Page = .library
+    @Published var selectedGroup: String?
+    @Published var encoderExpanded = false
     @Published var error: String?
     @Published var notice: String?
     @Published var loadFailed = false
@@ -18,18 +19,46 @@ final class AppModel: ObservableObject {
     private var store: LibraryStore?
     private var previewTask: Task<Void, Never>?
     private let storeURL: URL
-    private let askToSave: () -> NSApplication.ModalResponse
+    private var newRecordGroup = ""
+    private let askToSave: @MainActor () -> NSApplication.ModalResponse
 
-    enum Page { case library, encoder }
-
-    init(url: URL = LibraryRepository.defaultURL, askToSave: @escaping () -> NSApplication.ModalResponse = AppModel.showUnsavedAlert) {
+    init(url: URL = LibraryRepository.defaultURL, askToSave: @escaping @MainActor () -> NSApplication.ModalResponse = AppModel.showUnsavedAlert) {
         storeURL = url
         self.askToSave = askToSave
         reload()
     }
     var selected: QRRecord? { records.first { $0.id == draft.id } }
-    var isDirty: Bool { draft.hasChanges(from: selected) }
-    var filtered: [QRRecord] { store?.search(query) ?? [] }
+    var isDirty: Bool {
+        if selected == nil, draft.id == nil {
+            var baseline = QRDraft()
+            baseline.group = newRecordGroup
+            return draft != baseline
+        }
+        return draft.hasChanges(from: selected)
+    }
+    var groups: [String] { Set(records.map(\.group).filter { !$0.isEmpty }).sorted() }
+    var filtered: [QRRecord] {
+        (store?.search(query) ?? []).filter { selectedGroup == nil || $0.group == selectedGroup }
+    }
+
+    func refreshFromDiskIfClean() {
+        guard !isDirty, !loadFailed else { return }
+        let id = draft.id
+        reload()
+        if let record = records.first(where: { $0.id == id }) {
+            draft = QRDraft(record: record)
+            refreshPreview()
+        }
+    }
+
+    func applyEncodedContent() {
+        let output = URIComponent.encode(encoderInput)
+        do {
+            try QRRecord.validateContent(output)
+            draft.content = output
+            refreshPreview()
+        } catch { self.error = error.localizedDescription }
+    }
 
     func reload() {
         do {
@@ -38,6 +67,7 @@ final class AppModel: ObservableObject {
             records = loaded.records
             loadFailed = false
             draft = records.first.map { QRDraft(record: $0) } ?? QRDraft()
+            newRecordGroup = ""
             refreshPreview()
         } catch {
             loadFailed = true
@@ -65,9 +95,8 @@ final class AppModel: ObservableObject {
     }
 
     func select(_ record: QRRecord) {
-        guard draft.id != record.id, confirmDiscard() else { page = .library; return }
+        guard draft.id != record.id, confirmDiscard() else { return }
         draft = QRDraft(record: record)
-        page = .library
         refreshPreview()
     }
 
@@ -75,7 +104,8 @@ final class AppModel: ObservableObject {
         guard !loadFailed, confirmDiscard() else { return }
         draft = QRDraft()
         draft.content = content
-        page = .library
+        draft.group = selectedGroup ?? ""
+        newRecordGroup = draft.group
         refreshPreview()
     }
 
@@ -89,9 +119,10 @@ final class AppModel: ObservableObject {
     func save() -> Bool {
         guard let store, !loadFailed else { return false }
         do {
-            let record = try store.save(id: draft.id, name: draft.name, content: draft.content, notes: draft.notes)
+            let record = try store.save(id: draft.id, name: draft.name, content: draft.content, notes: draft.notes, group: draft.group)
             records = store.records
             draft = QRDraft(record: record)
+            if selectedGroup != nil { selectedGroup = record.group }
             showNotice("已保存到本机")
             return true
         } catch { self.error = error.localizedDescription; return false }

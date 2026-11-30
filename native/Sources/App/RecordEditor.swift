@@ -34,6 +34,23 @@ struct RecordEditor: View {
                         }.font(.system(size: 11)).buttonStyle(.borderless)
                     }.frame(width: 220)
                 }
+                HStack(alignment: .top, spacing: 16) {
+                    fieldLabel("分组", caption: "输入新名称即可创建；留空为未分组")
+                    TextField("例如：工作、个人、测试环境", text: $model.draft.group)
+                        .textFieldStyle(.roundedBorder).accessibilityLabel("二维码分组")
+                    Menu("选择分组") {
+                        Button("未分组") { model.draft.group = "" }
+                        ForEach(model.groups, id: \.self) { group in
+                            Button(group) { model.draft.group = group }
+                        }
+                    }.fixedSize()
+                }
+                DisclosureGroup(isExpanded: $model.encoderExpanded) {
+                    EncoderView(model: model).padding(.top, 12)
+                } label: {
+                    Label("URL 编码工具 · 不离开当前编辑", systemImage: "curlybraces")
+                        .font(.system(size: 13, weight: .semibold))
+                }
                 Divider()
                 fieldLabel("备注", caption: "使用场景、环境说明，或任何你想记住的信息")
                 TextEditor(text: $model.draft.notes)

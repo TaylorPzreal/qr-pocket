@@ -4,6 +4,146 @@ import XCTest
 @testable import QRPocketCore
 
 final class CoreTests: XCTestCase {
+    func testLegacyLibrarySurvivesCLIEditAndRestartWithoutLosingRecords() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Original v1 schema, before groups and the CLI existed.
+        let legacy = Data("""
+        {"version":1,"records":[
+          {"id":"00000000-0000-0000-0000-000000000001","name":"旧链接","content":"  https://example.com/你好?x=%20  ","notes":"旧备注","createdAt":100,"updatedAt":200},
+          {"id":"00000000-0000-0000-0000-000000000002","name":"另一条","content":"😀 原始内容","notes":"","createdAt":101,"updatedAt":201}
+        ]}
+        """.utf8)
+        try legacy.write(to: url)
+        let before = try LibraryStore(url: url).records
+        _ = try PocketCLI.run(arguments: ["--library", url.path, "list"])
+        XCTAssertEqual(try Data(contentsOf: url), legacy, "Read-only commands must not migrate or rewrite the library")
+        _ = try PocketCLI.run(arguments: ["--library", url.path, "edit", before[0].id.uuidString, "--group", "工作"])
+        let restarted = try LibraryStore(url: url)
+        XCTAssertEqual(restarted.records.count, 2)
+        let edited = try XCTUnwrap(restarted.records.first { $0.id == before[0].id })
+        XCTAssertEqual(edited.name, before[0].name)
+        XCTAssertEqual(edited.content, before[0].content)
+        XCTAssertEqual(edited.notes, before[0].notes)
+        XCTAssertEqual(edited.createdAt, before[0].createdAt)
+        XCTAssertEqual(edited.group, "工作")
+        XCTAssertEqual(restarted.records.first { $0.id == before[1].id }, before[1])
+
+        struct LegacyRecord: Decodable {
+            let id: UUID
+            let name: String
+            let content: String
+            let notes: String
+            let createdAt: Date
+            let updatedAt: Date
+        }
+        struct LegacyDocument: Decodable {
+            let version: Int
+            let records: [LegacyRecord]
+        }
+        let compatible = try JSONDecoder().decode(LegacyDocument.self, from: Data(contentsOf: url))
+        XCTAssertEqual(compatible.version, 1)
+        XCTAssertEqual(compatible.records.map(\.id), restarted.records.map(\.id))
+        XCTAssertEqual(compatible.records.map(\.content), before.map(\.content))
+    }
+
+    func testCLIFutureVersionIsRejectedWithoutChangingBytes() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let bytes = Data("{\"version\":2,\"records\":[]}".utf8)
+        try bytes.write(to: url)
+        XCTAssertThrowsError(try PocketCLI.run(arguments: ["--library", url.path, "add", "--name", "new", "--content", "x"]))
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+    }
+    func testGroupsSurviveEditingDuplicationAndLegacyDecoding() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = try LibraryStore(url: url)
+        let record = try store.save(name: "链接", content: "原文", group: " 工作 ")
+        XCTAssertEqual(record.group, "工作")
+        XCTAssertEqual(store.search("工作"), [record])
+        XCTAssertEqual(QRDraft(duplicating: record).group, "工作")
+        var draft = QRDraft(record: record)
+        draft.group = "个人"
+        XCTAssertTrue(draft.hasChanges(from: record))
+        XCTAssertEqual(try LibraryStore(url: url).records.first?.group, "工作")
+        let data = try JSONEncoder().encode(record)
+        var legacy = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        legacy.removeValue(forKey: "group")
+        let decoded = try JSONDecoder().decode(QRRecord.self, from: JSONSerialization.data(withJSONObject: legacy))
+        XCTAssertEqual(decoded.group, "")
+    }
+
+    func testStaleWriterCannotOverwriteAnotherInstance() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let first = try LibraryStore(url: url)
+        let stale = try LibraryStore(url: url)
+        let record = try first.save(name: "new", content: "external")
+        XCTAssertThrowsError(try stale.save(name: "stale", content: "overwrite"))
+        XCTAssertTrue(stale.records.isEmpty)
+        XCTAssertEqual(try LibraryStore(url: url).records, [record])
+    }
+
+    func testTerminalQRCodeDecodesAndKeepsWhiteQuietZone() throws {
+        let content = "https://example.com/你好?emoji=😀"
+        let terminal = try QRRenderer.terminal(for: content)
+        let rows = terminal.split(separator: "\n").map { row in
+            row.components(separatedBy: "\u{001B}[").dropFirst().compactMap { part -> Bool? in
+                if part.hasPrefix("47m") { return true }
+                if part.hasPrefix("40m") { return false }
+                return nil
+            }
+        }
+        let side = try XCTUnwrap(rows.first?.count)
+        XCTAssertEqual(rows.count, side)
+        XCTAssertTrue(rows.prefix(4).allSatisfy { $0.allSatisfy { $0 } })
+        let scale = 8
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: side * scale,
+            pixelsHigh: side * scale, bitsPerSample: 8, samplesPerPixel: 3, hasAlpha: false,
+            isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let pixels = try XCTUnwrap(bitmap.bitmapData)
+        for (y, row) in rows.enumerated() {
+            for (x, white) in row.enumerated() {
+                for dy in 0..<scale { for dx in 0..<scale {
+                    let offset = (y * scale + dy) * bitmap.bytesPerRow + (x * scale + dx) * 3
+                    for channel in 0..<3 { pixels[offset + channel] = white ? 255 : 0 }
+                } }
+            }
+        }
+        let image = CIImage(cgImage: try XCTUnwrap(bitmap.cgImage))
+        let detector = try XCTUnwrap(CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]))
+        XCTAssertEqual(detector.features(in: image).compactMap { ($0 as? CIQRCodeFeature)?.messageString }, [content])
+    }
+
+    func testCLIManagesRecordsAndPreservesExactContent() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        func run(_ args: [String]) throws -> String {
+            try PocketCLI.run(arguments: ["--library", url.path] + args)
+        }
+        let json = try run(["add", "--name", "链接", "--content", " https://example.com/你好 \n", "--group", "工作"])
+        let record = try JSONDecoder().decode(QRRecord.self, from: Data(json.utf8))
+        XCTAssertEqual(try run(["get", record.id.uuidString]), record.content)
+        _ = try run(["edit", record.id.uuidString, "--notes", "备注", "--group", "个人"])
+        XCTAssertEqual(try LibraryStore(url: url).records.first?.content, record.content)
+        XCTAssertTrue(try run(["groups"]).contains("个人"))
+        XCTAssertEqual(try JSONDecoder().decode([QRRecord].self, from: Data(run(["list", "--group", "工作"]).utf8)), [])
+        XCTAssertTrue(try run(["get", record.id.uuidString, "--terminal"]).contains("\u{001B}["))
+        let png = url.deletingLastPathComponent().appendingPathComponent("code.png")
+        _ = try run(["get", record.id.uuidString, "--png", png.path])
+        XCTAssertNotNil(NSBitmapImageRep(data: try Data(contentsOf: png)))
+        let before = try Data(contentsOf: url)
+        XCTAssertThrowsError(try run(["get", record.id.uuidString, "--png", url.path]))
+        XCTAssertEqual(try Data(contentsOf: url), before)
+        XCTAssertThrowsError(try run(["edit", record.id.uuidString, "--unknown", "x"]))
+        XCTAssertThrowsError(try run(["add", "--name", "missing content"]))
+        XCTAssertThrowsError(try run(["get", "not-a-uuid"]))
+        _ = try run(["delete", record.id.uuidString])
+        XCTAssertEqual(try JSONDecoder().decode([QRRecord].self, from: Data(run(["list"]).utf8)), [])
+    }
     func testEncodingMatchesJavaScriptComponents() {
         let fixtures = [
             ("", ""),

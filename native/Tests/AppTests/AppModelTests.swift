@@ -1,10 +1,74 @@
 import AppKit
 import Foundation
+import QRPocketCore
 import XCTest
 @testable import QRPocket
 
 @MainActor
 final class AppModelTests: XCTestCase {
+    func testAutomaticRefreshDoesNotClearRecordsOrRewriteLibrary() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = try LibraryStore(url: url)
+        let original = try store.save(name: "保留", content: "原始链接", group: "工作")
+        let model = AppModel(url: url)
+        let bytes = try Data(contentsOf: url)
+        model.refreshFromDiskIfClean()
+        model.refreshFromDiskIfClean()
+        XCTAssertEqual(model.records, [original])
+        XCTAssertEqual(model.draft.id, original.id)
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertEqual(try LibraryStore(url: url).records, [original])
+    }
+
+    func testGroupFilteringAndNewRecordInSelectedGroup() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let model = AppModel(url: url)
+        model.selectedGroup = "工作"
+        model.newRecord()
+        XCTAssertFalse(model.isDirty)
+        XCTAssertEqual(model.draft.group, "工作")
+        model.draft.group = "个人"
+        XCTAssertTrue(model.isDirty)
+        model.draft.group = "工作"
+        model.draft.name = "一"
+        model.draft.content = "原文"
+        XCTAssertTrue(model.save())
+        model.selectedGroup = ""
+        XCTAssertTrue(model.filtered.isEmpty)
+        model.selectedGroup = nil
+        XCTAssertEqual(model.filtered.count, 1)
+        XCTAssertEqual(model.groups, ["工作"])
+    }
+
+    func testInlineEncoderOnlyChangesContentOnExplicitApply() {
+        let model = AppModel(url: temporaryStoreURL())
+        model.draft.name = "保留名称"
+        model.draft.group = "工作"
+        model.draft.content = "原文"
+        model.encoderInput = "https://example.com/你好"
+        XCTAssertEqual(model.draft.content, "原文")
+        model.applyEncodedContent()
+        XCTAssertEqual(model.draft.content, "https%3A%2F%2Fexample.com%2F%E4%BD%A0%E5%A5%BD")
+        XCTAssertEqual(model.draft.name, "保留名称")
+        XCTAssertEqual(model.draft.group, "工作")
+    }
+
+    func testExternalUpdatesReloadCleanStateButKeepDirtyDraft() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let model = AppModel(url: url)
+        _ = try QRPocketCore.LibraryStore(url: url).save(name: "CLI", content: "external")
+        model.refreshFromDiskIfClean()
+        XCTAssertEqual(model.records.first?.name, "CLI")
+        model.draft.content = "unsaved"
+        _ = try QRPocketCore.LibraryStore(url: url).save(name: "second", content: "another")
+        model.refreshFromDiskIfClean()
+        XCTAssertEqual(model.draft.content, "unsaved")
+        XCTAssertFalse(model.save())
+        XCTAssertEqual(model.draft.content, "unsaved")
+    }
     func testSavingDraftUpdatesLibraryAndRestoresAfterRestart() throws {
         let url = temporaryStoreURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
@@ -76,12 +140,9 @@ final class AppModelTests: XCTestCase {
         XCTAssertNotNil(model.previewError)
     }
 
-    func testEncoderInputSurvivesPageSwitchingAndQRCreation() {
+    func testEncoderInputSurvivesQRCreation() {
         let model = AppModel(url: temporaryStoreURL())
         model.encoderInput = "https://example.com/?q=你好"
-        model.page = .encoder
-        model.page = .library
-        model.page = .encoder
         XCTAssertEqual(model.encoderInput, "https://example.com/?q=你好")
         model.newRecord(content: "https%3A%2F%2Fexample.com")
         XCTAssertEqual(model.encoderInput, "https://example.com/?q=你好")

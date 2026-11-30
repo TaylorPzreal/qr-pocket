@@ -28,7 +28,9 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 | `Cargo.toml` / `Cargo.lock` | Rust 包配置和工具链兼容性 |
 | `build.rs` | 编译 Swift 包，定位原生可执行文件并注入启动器 |
 | `src/main.rs` | 通过 `exec` 启动原生程序；支持 `--help`、`--native-path` |
-| `native/Package.swift` | `QRPocketCore`、`QRPocket`、`CoreTests`、`AppTests` target |
+| `native/Sources/CLI/main.swift` | 独立 qrcli 入口，无参数仅显示帮助 |
+| `scripts/install-cli.sh` | 全局 qrcli 链接安装，不修改数据或覆盖其他命令 |
+| `native/Package.swift` | `QRPocketCore`、`QRPocket`、`QRCLI`、`CoreTests`、`AppTests` target |
 | `native/Sources/Core/Library.swift` | 记录验证、JSON 仓库、CRUD 与搜索 |
 | `native/Sources/Core/QRDraft.swift` | 编辑草稿、变更判断和副本初始化 |
 | `native/Sources/Core/URIComponent.swift` | UTF-8 百分号编码 |
@@ -49,14 +51,15 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 ### 数据安全
 
 - 默认文件为 `~/Library/Application Support/QR Pocket/library.json`，文档版本为 `1`。
-- `QRRecord` 包含 UUID、名称、原始内容、备注及创建/更新时间。
+- `QRRecord` 包含 UUID、名称、原始内容、备注、分组及创建/更新时间；缺少 `group` 的旧记录按未分组读取，分组随记录保存。
 - 名称去掉首尾空白后不能为空；内容不能全为空白，但存储与生成必须保留原始内容，不自动 trim、编码或规范化 URL。
 - 内容最多 2,000 UTF-8 **字节**，不是字符数。条目数没有业务上限，允许重复内容。
 - `LibraryStore` 先将候选结果原子写入磁盘，成功后才更新内存。不要颠倒顺序。
 - 读取失败、格式损坏、未知版本和重复 UUID 不能当作空库并写回；应用应禁用写入并保留原文件。
 - 更新不存在的 UUID 必须报错，不能隐式新增。编辑保留 UUID/创建时间，更新后移到列表首位。
+- 数据目录必须独立于应用与 CLI 安装目录；升级不清库。新增字段保持旧版 v1 数据可读取，未知版本拒绝写入，不承诺旧版写入保留新字段。
 - 测试只能使用隔离的临时 URL，不能读写用户真实二维码库。
-- 当前没有文件监控、并发实例协调或自动备份；不要声称支持这些能力。
+- 当前没有文件监控或自动备份。GUI / CLI 通过同路径的稳定 `.lock` 文件协调提交，并拒绝过期快照覆盖；旧版本和外部编辑器不参与此协议。
 
 ### 草稿与界面
 
@@ -64,7 +67,7 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 - 切换记录、新建、创建副本或退出时，通过保存/取消/放弃流程保护二维码草稿；写入失败必须保留草稿。
 - 保存确认可能改变当前记录，后续操作必须读取最新状态，尤其是“保存后创建副本”。
 - 关闭管理窗口不退出程序，也不丢弃当前进程中的草稿。
-- URL 编码输入属于 `AppModel`，切页后保留，但不持久化到磁盘。
+- URL 编码工具内嵌于编辑页；输入属于 `AppModel`，展开/收起后保留，但不持久化到磁盘，只有明确应用才替换草稿内容。
 - UI 状态由 `@MainActor AppModel` 协调；不要让 SwiftUI 视图另行写数据文件。
 - 保留中文文案、系统深浅色适配及可访问性标签。二维码始终黑码白底，不能随深色主题反转。
 - 实时预览采用可取消的延迟任务；改动时检查旧预览不会覆盖新内容。
@@ -89,7 +92,8 @@ bash scripts/test-native.sh --filter CoreTests  # 定向测试
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-bash -n scripts/bundle-macos.sh scripts/test-native.sh
+bash scripts/test-cli-install.sh
+bash -n scripts/*.sh
 bash scripts/bundle-macos.sh                    # 构建并签名 dist/QR Pocket.app
 codesign --verify --deep --strict "dist/QR Pocket.app"
 git diff --check
