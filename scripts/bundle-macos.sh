@@ -8,8 +8,9 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
     exit 1
 fi
 
-cargo build --release
-NATIVE="$(cargo run --quiet --release -- --native-path)"
+VERSION="$(bash "$ROOT/scripts/version.sh")"
+cargo build --locked --release
+NATIVE="$(cargo run --locked --quiet --release -- --native-path)"
 APP="$ROOT/dist/QR Pocket.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$NATIVE" "$APP/Contents/MacOS/QR Pocket"
@@ -32,7 +33,7 @@ for SIZE in 16 32 128 256 512; do
     sips -s format png -z "$DOUBLE" "$DOUBLE" "$ROOT/native/Sources/assets/logo.webp" --out "$ICONSET/icon_${SIZE}x${SIZE}@2x.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
-cat > "$APP/Contents/Info.plist" <<'PLIST'
+cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -43,8 +44,8 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleExecutable</key><string>QR Pocket</string>
     <key>CFBundleIconFile</key><string>AppIcon</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>$VERSION</string>
+    <key>CFBundleVersion</key><string>$VERSION</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
@@ -53,7 +54,11 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 </plist>
 PLIST
 
+# Sign nested executables explicitly before sealing the outer bundle.
+codesign --force --sign - "$APP/Contents/MacOS/qrcli"
+codesign --force --sign - "$APP/Contents/MacOS/QR Pocket"
 codesign --force --sign - "$APP"
+codesign --verify --deep --strict "$APP"
 plutil -lint "$APP/Contents/Info.plist"
 echo "Built: $APP"
 echo "Open it with: open \"$APP\""

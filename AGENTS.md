@@ -3,7 +3,7 @@
 ## 项目定位
 
 QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 应用。
-用户文档见 `README.md`；设计与实施记录位于 `docs/superpowers/`。
+用户文档见英文 `README.md` 和中文 `README.zh-CN.md`；功能变更需同步两者。设计与实施记录位于 `docs/superpowers/`。
 文档与实现不一致时，以当前代码为准，并在修改功能时同步更新文档。
 
 核心功能：
@@ -45,6 +45,8 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 | `native/Tests/AppTests/` | 应用状态与保存/预览等集成测试 |
 | `scripts/test-native.sh` | 统一原生测试命令与构建缓存位置 |
 | `scripts/bundle-macos.sh` | release 构建、Info.plist、独立 `.app` 与 ad-hoc 签名 |
+| `scripts/release-macos.sh` / `scripts/version.sh` | ZIP 与 SHA-256 发布包、Cargo 版本读取与标签校验 |
+| `.github/workflows/build-release.yml` | 双架构原生构建、测试、标签触发 GitHub Release |
 
 ## 必须保持的行为
 
@@ -110,7 +112,7 @@ git diff --check
 - UI 修改还需人工验证菜单栏、关闭后重开窗口、保存提示和深浅色布局；不能只以测试通过宣称视觉验证完成。
 - 不覆盖正在使用应用的用户输入，不在真实数据中创建或删除 QA 记录；需要时用临时仓库做状态测试。
 - 构建脚本修改需重新验证 release 打包；复制的是原生可执行文件，不能把嵌有绝对路径的 Rust 开发启动器当作可分发应用。
-- `.app` 当前仅 ad-hoc 签名，无 Developer ID 签名、公证或 universal binary；版本变更时同步检查 Cargo 与脚本内 Info.plist。
+- `.app` 当前仅 ad-hoc 签名，无 Developer ID 签名、公证或 universal binary；Info.plist 和发布文件名通过 `scripts/version.sh` 读取 Cargo 版本。发布标签必须为对应的 `vX.Y.Z`，版本变更需同步 `Cargo.lock`。
 - `target/`、`.build-cache/`、`dist/`、`native/.build/`、`native/.swiftpm/` 都是忽略的生成目录，不提交构建产物。
 - 保留用户已有工作区与暂存区修改，未经请求不切换分支、不提交、不重置文件。
 - 交付时列出实际执行的检查以及未完成的人工验证；仅文档变更可做内容、路径和 diff 检查，无需重跑全部 GUI/构建流程。
