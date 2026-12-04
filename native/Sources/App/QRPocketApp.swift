@@ -60,10 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let save = appMenu.addItem(withTitle: "保存", action: #selector(saveRecord), keyEquivalent: "s")
         save.target = self
         appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "隐藏 QR Pocket", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         appMenu.addItem(withTitle: "退出 QR Pocket", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         let appItem = NSMenuItem()
         appItem.submenu = appMenu
         menu.addItem(appItem)
+
+        let fileMenu = NSMenu(title: "文件")
+        fileMenu.addItem(withTitle: "关闭窗口", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let fileItem = NSMenuItem()
+        fileItem.submenu = fileMenu
+        menu.addItem(fileItem)
 
         let edit = NSMenu(title: "编辑")
         for (title, action, key) in [("撤销", "undo:", "z"), ("剪切", "cut:", "x"),
@@ -99,9 +106,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.refreshFromDiskIfClean()
         popover.performClose(nil)
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
             window.title = "QR Pocket"
-            window.minSize = NSSize(width: 860, height: 650)
+            window.minSize = NSSize(width: 1120, height: 650)
             window.isReleasedWhenClosed = false
             window.delegate = self
             window.contentViewController = NSHostingController(rootView: LibraryView(model: model))
@@ -115,4 +122,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         model.confirmDiscard() ? .terminateNow : .terminateCancel
     }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }

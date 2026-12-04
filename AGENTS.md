@@ -10,7 +10,7 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 
 - 菜单栏快速搜索、选择、展示已保存二维码，复制图片和原始内容。
 - 管理窗口维护名称、内容、备注，支持新建、编辑、副本、删除和 PNG 导出。
-- URL 工具提供 JavaScript `encodeURIComponent` 语义，可用编码结果创建二维码。
+- URL 工具提供 JavaScript `encodeURIComponent` / `decodeURIComponent` 语义，可将转换结果应用到二维码草稿。
 - 使用本地版本化 JSON 持久化，无账号、网络、服务端或第三方运行时依赖。
 
 ## 技术栈与入口
@@ -39,7 +39,7 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 | `native/Sources/App/QRPocketApp.swift` | App 生命周期、状态栏图标、popover 和管理窗口 |
 | `native/Sources/App/LibraryView.swift` | 管理窗口框架、侧栏、搜索、错误与通知 |
 | `native/Sources/App/RecordEditor.swift` | 记录编辑表单与共享二维码预览组件 |
-| `native/Sources/App/EncoderView.swift` | URL 编码页 |
+| `native/Sources/App/EncoderView.swift` | 工作台右侧固定的 URL 编码 / 解码工具 |
 | `native/Sources/App/QuickAccessView.swift` | 菜单栏快速访问页 |
 | `native/Tests/CoreTests/` | 编码、数据、草稿与二维码真实解码测试 |
 | `native/Tests/AppTests/` | 应用状态与保存/预览等集成测试 |
@@ -68,8 +68,8 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 - 菜单栏只使用已保存记录，不能将未保存草稿冒充保存结果。
 - 切换记录、新建、创建副本或退出时，通过保存/取消/放弃流程保护二维码草稿；写入失败必须保留草稿。
 - 保存确认可能改变当前记录，后续操作必须读取最新状态，尤其是“保存后创建副本”。
-- 关闭管理窗口不退出程序，也不丢弃当前进程中的草稿。
-- URL 编码工具内嵌于编辑页；输入属于 `AppModel`，展开/收起后保留，但不持久化到磁盘，只有明确应用才替换草稿内容。
+- 关闭管理窗口（含 `⌘W`）不退出程序，也不丢弃当前进程中的草稿；`⌘H` 使用系统隐藏行为。
+- URL 编码 / 解码工具固定在工作台右侧；输入和模式属于 `AppModel`，切换二维码、关闭或隐藏窗口后保留于当前进程，但不持久化到磁盘，只有明确应用才替换草稿内容。
 - UI 状态由 `@MainActor AppModel` 协调；不要让 SwiftUI 视图另行写数据文件。
 - 保留中文文案、系统深浅色适配及可访问性标签。二维码始终黑码白底，不能随深色主题反转。
 - 实时预览采用可取消的延迟任务；改动时检查旧预览不会覆盖新内容。
@@ -79,6 +79,7 @@ QR Pocket 是一个 macOS 13+ 本地菜单栏二维码管理工具，不是 Web 
 - `URIComponent.encode` 按 UTF-8 字节编码，保留 `A-Z a-z 0-9 - _ . ! ~ * ' ( )`，使用大写十六进制。
 - 空格为 `%20`，不是 `+`；完整 URL 的分隔符也要编码；已有 `%` 再次编码为 `%25`。
 - 不得替换为 `encodeURI`、表单编码或只编码 query 的逻辑。编码必须显式触发二维码草稿创建，不改变已有内容。
+- `URIComponent.decode` 按 UTF-8 解码 `%XX`，保留 `+`，拒绝不完整/非法百分号编码及无效 UTF-8；失败不能修改草稿。
 - Core Image 生成二维码，纠错等级为 `M`，四周保留至少四个模块的白色静区，使用整数倍缩放和无插值显示。
 - 渲染变更必须验证 PNG 能被实际解码，不能只检查“生成了一张图片”。
 

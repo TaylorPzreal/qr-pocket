@@ -57,7 +57,7 @@ struct QuickAccessView: View {
                 if let notice = model.notice { Text(notice).font(.system(size: 10)).foregroundStyle(PocketStyle.accent) }
                 Menu {
                     Button("新建二维码") { openWindow(); model.newRecord() }.disabled(model.loadFailed)
-                    Button("URL 编码工具") { model.encoderExpanded = true; openWindow() }
+                    Button("URL 编码 / 解码工具") { openWindow() }
                     Divider()
                     Button("退出 QR Pocket") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 } label: { Image(systemName: "gearshape") }.menuStyle(.borderlessButton).frame(width: 22).accessibilityLabel("更多操作")

@@ -3,6 +3,12 @@ import QRPocketCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum URIConversionMode: String, CaseIterable {
+    case encode, decode
+
+    var functionName: String { self == .encode ? "encodeURIComponent" : "decodeURIComponent" }
+}
+
 @MainActor
 final class AppModel: ObservableObject {
     @Published var records: [QRRecord] = []
@@ -10,7 +16,7 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var encoderInput = ""
     @Published var selectedGroup: String?
-    @Published var encoderExpanded = false
+    @Published var encoderMode: URIConversionMode = .encode
     @Published var error: String?
     @Published var notice: String?
     @Published var loadFailed = false
@@ -51,9 +57,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func applyEncodedContent() {
-        let output = URIComponent.encode(encoderInput)
+    var encoderOutput: Result<String, Error> {
+        Result {
+            switch encoderMode {
+            case .encode: return URIComponent.encode(encoderInput)
+            case .decode: return try URIComponent.decode(encoderInput)
+            }
+        }
+    }
+
+    func applyConvertedContent() {
+        guard !loadFailed else { return }
         do {
+            let output = try encoderOutput.get()
             try QRRecord.validateContent(output)
             draft.content = output
             refreshPreview()

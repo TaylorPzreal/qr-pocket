@@ -8,7 +8,7 @@ struct RecordEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack(alignment: .top, spacing: 28) {
+                HStack(alignment: .top, spacing: 20) {
                     VStack(alignment: .leading, spacing: 20) {
                         fieldLabel("名称", caption: "为它起个容易找到的名字")
                         TextField("例如：测试环境、个人主页", text: $model.draft.name).textFieldStyle(.roundedBorder).accessibilityLabel("二维码名称")
@@ -24,7 +24,7 @@ struct RecordEditor: View {
                             .foregroundStyle(model.draft.content.utf8.count > 2_000 ? Color.red : Color.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     VStack(spacing: 12) {
-                        QRPreview(image: model.preview, message: model.previewError).frame(width: 220, height: 220)
+                        QRPreview(image: model.preview, message: model.previewError).frame(width: 190, height: 190)
                         Label("实时预览", systemImage: "viewfinder").font(.system(size: 11)).foregroundStyle(.secondary)
                         Button { model.copyImage() } label: { Label("复制二维码", systemImage: "doc.on.doc").frame(maxWidth: .infinity) }
                             .buttonStyle(.bordered).disabled(model.preview == nil)
@@ -32,7 +32,7 @@ struct RecordEditor: View {
                             Button("复制内容") { model.copyText(model.draft.content) }.disabled(model.draft.content.isEmpty)
                             Button("导出 PNG") { model.exportPNG() }.disabled(model.preview == nil)
                         }.font(.system(size: 11)).buttonStyle(.borderless)
-                    }.frame(width: 220)
+                    }.frame(width: 190)
                 }
                 HStack(alignment: .top, spacing: 16) {
                     fieldLabel("分组", caption: "输入新名称即可创建；留空为未分组")
@@ -44,12 +44,6 @@ struct RecordEditor: View {
                             Button(group) { model.draft.group = group }
                         }
                     }.fixedSize()
-                }
-                DisclosureGroup(isExpanded: $model.encoderExpanded) {
-                    EncoderView(model: model).padding(.top, 12)
-                } label: {
-                    Label("URL 编码工具 · 不离开当前编辑", systemImage: "curlybraces")
-                        .font(.system(size: 13, weight: .semibold))
                 }
                 Divider()
                 fieldLabel("备注", caption: "使用场景、环境说明，或任何你想记住的信息")
@@ -69,7 +63,7 @@ struct RecordEditor: View {
                 } else {
                     Label("填写名称与内容后，点击保存即可加入二维码库。", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                 }
-            }.padding(26)
+            }.padding(22)
         }.onChange(of: model.draft.content) { _ in model.refreshPreview() }
     }
 

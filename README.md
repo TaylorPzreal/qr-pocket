@@ -2,7 +2,7 @@
 
 [English](README.md) | [简体中文](README.zh-CN.md)
 
-A local-first QR code library for the macOS menu bar. Save links and text, organize them into groups, and display a QR code whenever you need it. Includes an inline URL encoder and the `qrcli` command-line tool.
+A local-first QR code library for the macOS menu bar. Save links and text, organize them into groups, and display a QR code whenever you need it. Includes a fixed URL encoder/decoder panel and the `qrcli` command-line tool.
 
 Built with **SwiftUI / AppKit and a Rust development launcher**, using Apple's Core Image for QR generation. No WebView, local server, account, network connection, or third-party runtime dependencies. Requires **macOS 13 or later**. The app interface is currently in Chinese.
 
@@ -11,7 +11,7 @@ Built with **SwiftUI / AppKit and a Rust development launcher**, using Apple's C
 - **Menu bar access**: search saved records, display QR codes, and copy images or original content. Closing the library window keeps the app running.
 - **Organized library**: create, edit, duplicate, delete, and search records by name, content, notes, or group. Filters show All, Ungrouped, and named groups; groups exist as long as records use them.
 - **Live preview and PNG export**: supports Unicode and emoji; QR codes always use black modules on a white background, including in dark mode.
-- **Inline URL encoding**: JavaScript `encodeURIComponent` semantics, with explicit copy or apply-to-draft actions. Encoding never silently changes a saved record.
+- **URL encoding and decoding**: a fixed panel on the right of the workspace supports JavaScript `encodeURIComponent` and `decodeURIComponent` semantics, with explicit copy or apply-to-draft actions. Switching records preserves the tool input and mode.
 - **Native CLI**: manage the same library, retrieve saved URLs, export PNGs, or render QR codes in an ANSI terminal.
 - **Safe local persistence**: atomic JSON writes, draft protection, and stale-write detection between the app and CLI. No business limit on record count.
 
@@ -42,16 +42,16 @@ export PATH="$HOME/.local/bin:$PATH"
 
 ## Usage
 
-Open the library from the menu bar, create a record, and save it. Only saved records appear in quick access. Use `Command-N` to create and `Command-S` to save. Unsaved QR drafts are protected by save/cancel/discard prompts when switching records or quitting. Closing the window preserves drafts in the current process, but restarting does not restore unsaved drafts or encoder input.
+Open the library from the menu bar, create a record, and save it. Only saved records appear in quick access. Use `Command-N` to create, `Command-S` to save, `Command-W` to close the window without quitting, and `Command-H` to hide the app. Reopen the library from the menu bar. Unsaved QR drafts are protected by save/cancel/discard prompts when switching records or quitting. Closing the window preserves drafts in the current process, but restarting does not restore unsaved drafts or encoder input.
 
-Expand the URL encoder inside the record editor. It preserves `A-Z a-z 0-9 - _ . ! ~ * ' ( )`, encodes spaces as `%20` rather than `+`, and encodes complete URL separators too. For example:
+Use the fixed URL tool on the right of the QR workspace and choose Encode or Decode. Encoding preserves `A-Z a-z 0-9 - _ . ! ~ * ' ( )`, encodes spaces as `%20` rather than `+`, and encodes complete URL separators too. For example:
 
 ```text
 https://example.com/?q=hello world
 https%3A%2F%2Fexample.com%2F%3Fq%3Dhello%20world
 ```
 
-The result is usually suitable as a parameter inside another URL, not as a directly navigable URL. Encoding an existing `%` produces `%25`. Applying the result replaces only draft content, preserves its name/group/notes, and does not save automatically. Encoder input survives collapsing the tool but is not persisted.
+The result is usually suitable as a parameter inside another URL, not as a directly navigable URL. Encoding an existing `%` produces `%25`. Applying the result replaces only draft content, preserves its name/group/notes, and does not save automatically. The tool input and mode survive switching records, creating drafts, closing the window, and hiding the app within the current process; they are not persisted. Decoding processes `%XX` as UTF-8, preserves `+`, and rejects malformed escapes and invalid UTF-8. Errors leave the draft unchanged. Results over 2,000 UTF-8 bytes can be copied but cannot be applied to a QR draft.
 
 ### CLI
 
@@ -187,9 +187,9 @@ codesign --verify --deep --strict 'dist/QR Pocket.app'
 git diff --check
 ```
 
-Native tests cover URL encoding, validation, persistence and failure safety, group compatibility, CLI operations, stale writes, draft lifecycle, preview, and actual QR PNG decoding including Unicode. Tests use isolated temporary libraries, not your real data. Filter with `bash scripts/test-native.sh --filter AppModelTests`.
+Native tests cover URL encoding/decoding, validation, persistence and failure safety, group compatibility, CLI operations, stale writes, draft lifecycle, preview, and actual QR PNG decoding including Unicode. Tests use isolated temporary libraries, not your real data. Filter with `bash scripts/test-native.sh --filter AppModelTests`.
 
-`cargo test` checks Rust test targets; it is not a substitute for native tests. App state tests are not GUI E2E tests. UI changes still need manual checks of menu bar actions, save/cancel/discard prompts, window reopening, encoder input, PNG export, and light/dark layouts. Never delete real records for QA.
+`cargo test` checks Rust test targets; it is not a substitute for native tests. App state tests are not GUI E2E tests. UI changes still need manual checks of menu bar actions, save/cancel/discard prompts, window closing/hiding and reopening, fixed URL tool input, PNG export, and light/dark layouts. Never delete real records for QA.
 
 ## Project Layout
 

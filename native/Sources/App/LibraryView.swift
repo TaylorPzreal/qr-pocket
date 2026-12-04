@@ -17,20 +17,26 @@ struct LibraryView: View {
             VStack(spacing: 0) {
                 header
                 Divider()
-                if model.loadFailed {
-                    VStack(spacing: 16) {
-                        Image(systemName: "externaldrive.badge.exclamationmark").font(.system(size: 40))
-                        Text("本地数据暂时无法读取").font(.title2)
-                        Text("为保护已有数据，编辑已停用。请检查数据文件后重试。").foregroundStyle(.secondary)
-                        Button("重试读取") { model.reload() }
-                        Button("查看数据位置") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: LibraryRepository.defaultURL.deletingLastPathComponent().path) }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
-                } else { RecordEditor(model: model) }
+                HStack(spacing: 0) {
+                    if model.loadFailed {
+                        VStack(spacing: 16) {
+                            Image(systemName: "externaldrive.badge.exclamationmark").font(.system(size: 40))
+                            Text("本地数据暂时无法读取").font(.title2)
+                            Text("为保护已有数据，编辑已停用。请检查数据文件后重试。").foregroundStyle(.secondary)
+                            Button("重试读取") { model.reload() }
+                            Button("查看数据位置") { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: LibraryRepository.defaultURL.deletingLastPathComponent().path) }
+                        }.frame(maxWidth: .infinity, maxHeight: .infinity).padding()
+                    } else { RecordEditor(model: model) }
+                    Divider()
+                    ScrollView {
+                        EncoderView(model: model).padding(20)
+                    }.frame(width: 320)
+                }
                 footer
             }
         }
         .background(PocketStyle.surface).tint(PocketStyle.accent)
-        .frame(minWidth: 860, minHeight: 620)
+        .frame(minWidth: 1120, minHeight: 620)
         .alert("操作未完成", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) {
             Button("知道了") { model.error = nil }
         } message: { Text(model.error ?? "") }
@@ -115,7 +121,7 @@ struct LibraryView: View {
             Image(systemName: model.notice == nil ? "lock.shield" : "checkmark.circle.fill")
             Text(model.notice ?? "仅保存在本机 · 无需联网")
             Spacer()
-            Text("⌘ N 新建   ⌘ S 保存").foregroundStyle(.tertiary)
+            Text("⌘ N 新建   ⌘ S 保存   ⌘ W 关闭   ⌘ H 隐藏").foregroundStyle(.tertiary)
         }.font(.system(size: 10)).foregroundStyle(model.notice == nil ? Color.secondary : PocketStyle.accent)
             .padding(.horizontal, 22).padding(.vertical, 12)
     }

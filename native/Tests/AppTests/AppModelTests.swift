@@ -42,17 +42,52 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(model.groups, ["工作"])
     }
 
-    func testInlineEncoderOnlyChangesContentOnExplicitApply() {
+    func testURIConverterOnlyChangesContentOnExplicitApply() {
         let model = AppModel(url: temporaryStoreURL())
         model.draft.name = "保留名称"
         model.draft.group = "工作"
         model.draft.content = "原文"
         model.encoderInput = "https://example.com/你好"
         XCTAssertEqual(model.draft.content, "原文")
-        model.applyEncodedContent()
+        model.applyConvertedContent()
         XCTAssertEqual(model.draft.content, "https%3A%2F%2Fexample.com%2F%E4%BD%A0%E5%A5%BD")
         XCTAssertEqual(model.draft.name, "保留名称")
         XCTAssertEqual(model.draft.group, "工作")
+    }
+
+    func testDecodeErrorsAndInvalidQRContentKeepDraft() {
+        let model = AppModel(url: temporaryStoreURL())
+        model.draft.content = "保留草稿"
+        model.encoderMode = .decode
+        for input in ["%E4%BD", "%20%20", String(repeating: "a", count: 2_001)] {
+            model.encoderInput = input
+            model.applyConvertedContent()
+            XCTAssertEqual(model.draft.content, "保留草稿")
+            XCTAssertNotNil(model.error)
+            model.error = nil
+        }
+        model.encoderInput = "%E4%BD%A0%E5%A5%BD+a%2520"
+        model.applyConvertedContent()
+        XCTAssertEqual(model.draft.content, "你好+a%20")
+        XCTAssertNil(model.error)
+    }
+
+    func testURIConverterStateSurvivesRecordSwitchAndNewDraft() throws {
+        let url = temporaryStoreURL()
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let store = try LibraryStore(url: url)
+        let first = try store.save(name: "一", content: "first")
+        _ = try store.save(name: "二", content: "second")
+        let model = AppModel(url: url)
+        model.encoderInput = "%E4%BD%A0%E5%A5%BD"
+        model.encoderMode = .decode
+        model.select(first)
+        XCTAssertEqual(model.draft.id, first.id)
+        model.newRecord()
+        XCTAssertNil(model.draft.id)
+        XCTAssertEqual(model.encoderInput, "%E4%BD%A0%E5%A5%BD")
+        XCTAssertEqual(model.encoderMode, .decode)
+        XCTAssertFalse(model.isDirty)
     }
 
     func testExternalUpdatesReloadCleanStateButKeepDirtyDraft() throws {

@@ -4,6 +4,20 @@ import XCTest
 @testable import QRPocketCore
 
 final class CoreTests: XCTestCase {
+    func testDecodeURIComponentPreservesUnicodePlusAndDecodesExactlyOnce() throws {
+        XCTAssertEqual(try URIComponent.decode("https%3a%2f%2fexample.com%2F%E4%BD%A0%E5%A5%BD%3Fq%3Da+b"), "https://example.com/你好?q=a+b")
+        XCTAssertEqual(try URIComponent.decode("你好 😀 + %2520 %00"), "你好 😀 + %20 \0")
+        XCTAssertEqual(try URIComponent.decode(""), "")
+        let original = " :/?&=+#% 你好 😀 e\u{301}"
+        XCTAssertEqual(try URIComponent.decode(URIComponent.encode(original)), original)
+    }
+
+    func testDecodeURIComponentRejectsMalformedEscapesAndInvalidUTF8() {
+        for input in ["%", "%2", "%GG", "ok%20bad%", "%80", "%C0%AF", "%E4%BD", "%ED%A0%80", "%F4%90%80%80"] {
+            XCTAssertThrowsError(try URIComponent.decode(input), input)
+        }
+    }
+
     func testLegacyLibrarySurvivesCLIEditAndRestartWithoutLosingRecords() throws {
         let url = temporaryStoreURL()
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
